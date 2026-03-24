@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Color Guessing Arcade</title>
+  <style>
+    /* ============================
+       CSS CUSTOM PROPERTIES
+       Define theme colors, shadows,
+       and border-radius for reuse.
+       ============================ */
+    :root{
+      --bg0:#070b16;            /* Deepest background shade */
+      --bg1:#0b1635;            /* Slightly lighter background layer */
+      --card:rgba(255,255,255,.08);   /* Translucent card background */
+      --stroke:rgba(255,255,255,.14); /* Border/stroke color */
+      --text:rgba(255,255,255,.92);   /* Primary text color */
+      --muted:rgba(255,255,255,.65);  /* Secondary/muted text color */
+      --good:rgba(85,255,170,.95);    /* Success/correct indicator */
+      --bad:rgba(255,110,120,.95);    /* Error/wrong indicator */
+      --shadow:0 18px 50px rgba(0,0,0,.35); /* Card drop shadow */
+      --r:20px;                 /* Default border-radius */
+    }
+
+    /* Universal box-sizing for predictable layout calculations */
+    *{box-sizing:border-box}
+
+    /* Ensure html and body fill the full viewport height */
+    html,body{height:100%}
+
+    /* Body reset: no margins, system font stack, multi-layered gradient background */
+    body{
+      margin:0;
+      font-family: ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial;
+      color:var(--text);
+      background:
+        radial-gradient(1200px 800px at 15% 10%, #2a3b91, transparent),
+        radial-gradient(1000px 700px at 80% 25%, #8f2a6a, transparent),
+        linear-gradient(180deg, var(--bg1), var(--bg0));
+      overflow-x:hidden;
+    }
+
+    /* Wrapper: centers the app vertically and horizontally using CSS grid */
+    .wrap{min-height:100%; display:grid; place-items:center; padding:24px;}
+
+    /* App container: constrains max width and stacks children with gap */
+    .app{width:min(980px,100%); display:grid; gap:16px;}
+
+    /* Header layout: title on the left, pill badges on the right */
+    header{
+      display:flex; align-items:flex-start; justify-content:space-between; gap:14px;
+    }
+
+    /* Main heading: responsive font size using clamp */
+    h1{margin:0; font-size:clamp(22px,3vw,34px); letter-spacing:.2px}
+
+    /* Subtitle text below the heading */
+    .sub{margin-top:6px; color:var(--muted); font-size:14px; line-height:1.35}
+
+    /* Row of pill-shaped status badges (mode, difficulty, tries, etc.) */
+    .pillRow{display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end}
+
+    /* Individual pill badge styling with glassmorphism effect */
+    .pill{
+      padding:7px 11px; border-radius:999px;
+      border:1px solid var(--stroke);
+      background:rgba(255,255,255,.06);
+      font-size:12px; color:var(--muted);
+      backdrop-filter: blur(8px);
+    }
+
+    /* Main two-column grid: left panel wider (1.2fr) for controls, right (0.8fr) for swatch */
+    .grid{display:grid; grid-template-columns: 1.2fr .8fr; gap:16px;}
+
+    /* Glass card styling with translucent background, border, and blur */
+    .card{
+      position:relative;
+      background:var(--card);
+      border:1px solid var(--stroke);
+      border-radius:var(--r);
+      box-shadow:var(--shadow);
+      padding:16px;
+      backdrop-filter: blur(10px);
+      overflow:hidden;
+    }
+
+    /* Card glow effect: radial gradient pseudo-element that follows the mouse */
+    .card::before{
+      content:"";
+      position:absolute; inset:-2px;
+      background: radial-gradient(600px 250px at var(--mx,30%) var(--my,15%), rgba(255,255,255,.18), transparent 45%);
+      pointer-events:none;
+      opacity:.9;
+      transition: opacity 200ms ease;
+    }
+
+    /* Brighten the glow on card hover */
+    .card:hover::before{opacity:1}
+
+    /* Flex row for inline controls (buttons, selects, inputs) */
+    .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap;}
+
+    /* Shared base styling for all interactive form elements */
+    button, select, input{
+      border-radius:14px;
+      border:1px solid var(--stroke);
+      background:rgba(255,255,255,.08);
+      color:var(--text);
+      padding:10px 12px;
+      font-size:14px;
+      outline:none;
+    }
+
+    /* Button base: pointer cursor and smooth transform/background transitions */
+    button{
+      cursor:pointer;
+      transition: transform 120ms ease, background 200ms ease, filter 200ms ease;
+      will-change:transform;
+    }
+
+    /* Button hover: slight lift and brighter background */
+    button:hover{transform: translateY(-1px); background:rgba(255,255,255,.12);}
+
+    /* Button active: remove the lift for a pressed feel */
+    button:active{transform: translateY(0);}
+
+    /* Primary button variant: slightly more visible background/border */
+    button.primary{
+      background:rgba(255,255,255,.16);
+      border-color: rgba(255,255,255,.22);
+    }
+
+    /* Ghost button variant: very subtle, nearly transparent */
+    button.ghost{background:rgba(255,255,255,.06)}
+
+    /* Disabled state for all interactive elements */
+    button:disabled, input:disabled, select:disabled{opacity:.6; cursor:not-allowed}
+
+    /* Text input: fills available space with a minimum width */
+    input{flex:1; min-width:240px}
+
+    /* Tiny helper text class for labels and hints */
+    .tiny{font-size:12px; color:var(--muted)}
+
+    /* Horizontal divider line between sections */
+    .divider{height:1px; background:rgba(255,255,255,.08); margin:12px 0}
+
+    /* Feedback area: dashed border box that displays game hints/results */
+    .feedback{
+      margin-top:10px;
+      padding:12px;
+      border-radius:14px;
+      border:1px dashed rgba(255,255,255,.18);
+      color:var(--muted);
+      min-height:52px;
+      display:flex; align-items:center; gap:10px;
+    }
+
+    /* Status dot indicator (neutral state) */
+    .dot{
+      width:10px; height:10px; border-radius:999px;
+      background:rgba(255,255,255,.25);
+      box-shadow:0 0 0 6px rgba(255,255,255,.05);
+      flex:0 0 auto;
+    }
+
+    /* Green dot for correct/success feedback */
+    .dot.good{background:var(--good); box-shadow:0 0 0 6px rgba(85,255,170,.12)}
+
+    /* Red dot for wrong/error feedback */
+    .dot.bad{background:var(--bad); box-shadow:0 0 0 6px rgba(255,110,120,.12)}
+
+    /* Color swatch preview area on the right panel */
+    .swatch{
+      width:100%;
+      height:180px;
+      border-radius:18px;
+      border:1px solid rgba(255,255,255,.18);
+      background:linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,.02));
+      display:grid;
+      place-items:center;
+      position:relative;
+      overflow:hidden;
+    }
+
+    /* Label text inside the swatch (e.g. "WORD MODE", "HEX MODE") */
+    .swatch .label{
+      font-size:12px;
+      color:rgba(255,255,255,.72);
+      letter-spacing:.5px;
+      text-transform:uppercase;
+    }
+
+    /* Pop animation class applied when swatch is revealed */
+    .swatch.reveal{
+      animation: pop 450ms cubic-bezier(.2,.9,.2,1) both;
+    }
+
+    /* Keyframes for the swatch pop-in animation */
+    @keyframes pop{
+      0%{transform:scale(.985)}
+      60%{transform:scale(1.01)}
+      100%{transform:scale(1)}
+    }
+
+    /* Container for guess history chips */
+    .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;}
+
+    /* Individual chip showing a past guess */
+    .chip{
+      font-size:12px;
+      padding:7px 10px;
+      border-radius:999px;
+      border:1px solid var(--stroke);
+      background:rgba(0,0,0,.16);
+      color:rgba(255,255,255,.82);
+      transform-origin:center;
+      animation: chipIn 220ms ease both;
+    }
+
+    /* Chip entrance animation: slides up and fades in */
+    @keyframes chipIn{
+      from{opacity:0; transform:translateY(6px) scale(.98)}
+      to{opacity:1; transform:translateY(0) scale(1)}
+    }
+
+    /* Shake animation class applied to the card on invalid input */
+    .shake{animation: shake 300ms ease}
+
+    /* Keyframes for horizontal shake effect */
+    @keyframes shake{
+      0%,100%{transform:translateX(0)}
+      20%{transform:translateX(-6px)}
+      40%{transform:translateX(6px)}
+      60%{transform:translateX(-4px)}
+      80%{transform:translateX(4px)}
+    }
+
+    /* Fixed-position container for toast notifications (bottom-right) */
+    .toastWrap{
+      position:fixed; right:16px; bottom:16px;
+      display:grid; gap:10px; z-index:50;
+    }
+
+    /* Individual toast notification: glassmorphism card with flex layout */
+    .toast{
+      width:min(360px, calc(100vw - 32px));
+      border-radius:16px;
+      border:1px solid rgba(255,255,255,.18);
+      background:rgba(10,14,26,.86);
+      backdrop-filter: blur(12px);
+      box-shadow:0 20px 60px rgba(0,0,0,.4);
+      padding:12px 12px;
+      color:var(--text);
+      display:flex; gap:10px; align-items:flex-start;
+      animation: toastIn 260ms ease both;
+    }
+
+    /* Toast title text */
+    .toast .t{font-weight:600; font-size:13px; margin:0}
+
+    /* Toast message body text */
+    .toast .m{font-size:12px; color:var(--muted); margin-top:3px; line-height:1.35}
+
+    /* Green-tinted border for success toasts */
+    .toast.good{border-color: rgba(85,255,170,.25)}
+
+    /* Red-tinted border for error toasts */
+    .toast.bad{border-color: rgba(255,110,120,.25)}
+
+    /* Toast entrance animation: slides up and fades in */
+    @keyframes toastIn{
+      from{opacity:0; transform: translateY(10px) scale(.98)}
+      to{opacity:1; transform: translateY(0) scale(1)}
+    }
+
+    /* Full-screen confetti canvas overlay (non-interactive) */
+    canvas#confetti{
+      position:fixed; inset:0; pointer-events:none; z-index:40;
+    }
+
+    /* Responsive: collapse two-column grid to single column on narrow screens */
+    @media (max-width: 860px){
+      .grid{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-screen canvas used for confetti particle animation on win -->
+  <canvas id="confetti"></canvas>
+
+  <div class="wrap">
+    <div class="app">
+      <!-- Header: game title, description, and status pill badges -->
+      <header>
+        <div>
+          <h1>Color Guessing Arcade</h1>
+          <div class="sub">
+            Two modes, daily challenge, confetti, sound, stats, keyboard support &mdash; all in one HTML file.
+          </div>
+        </div>
+        <!-- Status pills showing current game state at a glance -->
+        <div class="pillRow">
+          <div class="pill" id="modePill">Mode: Word</div>
+          <div class="pill" id="diffPill">Difficulty: Normal</div>
+          <div class="pill" id="triesPill">Tries: 0</div>
+          <div class="pill" id="timePill">Time: 0s</div>
+          <div class="pill" id="bestPill">Best: &mdash;</div>
+          <div class="pill" id="streakPill">Streak: 0</div>
+        </div>
+      </header>
+
+      <!-- Main game area: two-column layout -->
+      <div class="grid">
+        <!-- Left panel: game controls, input, feedback, and guess history -->
+        <section class="card" id="leftCard">
+          <!-- Top row: start buttons, mode/difficulty selects, sound/reset toggles -->
+          <div class="row">
+            <button class="primary" id="startBtn">Start</button>
+            <button class="ghost" id="dailyBtn" title="Same target for everyone today">Daily Challenge</button>
+
+            <label class="tiny" for="modeSel">Mode</label>
+            <select id="modeSel">
+              <option value="word" selected>Word (alphabetical higher/lower)</option>
+              <option value="hex">Hex (guess the hex code)</option>
+            </select>
+
+            <label class="tiny" for="diffSel">Difficulty</label>
+            <select id="diffSel">
+              <option value="easy">Easy</option>
+              <option value="normal" selected>Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+
+            <button class="ghost" id="soundBtn" title="Toggle sound">Sound: On</button>
+            <button class="ghost" id="resetBtn" title="Reset best + streak for this mode">Reset Stats</button>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- Guess input row: text field and submit button -->
+          <div class="row">
+            <input id="guessInput" type="text" placeholder="Type your guess and press Enter..." disabled />
+            <button id="guessBtn" disabled>Guess</button>
+          </div>
+
+          <!-- Feedback area: shows result of each guess with a colored dot -->
+          <div class="feedback" id="feedback" aria-live="polite">
+            <span class="dot" id="dot"></span>
+            <span id="feedbackText">Hit <b>Start</b>. No popups. No cringe alerts. Just vibes.</span>
+          </div>
+
+          <!-- Chips container: shows the history of guesses as pill-shaped tags -->
+          <div class="chips" id="chips"></div>
+          <div class="divider"></div>
+          <!-- Available colors list (word mode) or hex tip (hex mode) -->
+          <div class="tiny" id="available"></div>
+        </section>
+
+        <!-- Right panel: color swatch preview and help text -->
+        <aside class="card" id="rightCard">
+          <!-- Color swatch: shows the target color in hex mode, or a label in word mode -->
+          <div class="swatch" id="swatch">
+            <div class="label" id="swatchLabel">TARGET PREVIEW</div>
+          </div>
+          <div class="divider"></div>
+          <!-- Instructions explaining both game modes -->
+          <div class="tiny" id="help">
+            <b>Word mode:</b> guess a named color from the list; get alphabetical hints.<br />
+            <b>Hex mode:</b> guess the exact <code>#RRGGBB</code> value for the preview color.
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification container (fixed bottom-right) -->
+  <div class="toastWrap" id="toasts"></div>
+
+  <script>
+    // ============================================================
+    // UTILITIES
+    // Generic helpers used throughout the game.
+    // ============================================================
+
+    // Shorthand for getElementById to reduce verbosity
+    const $ = (id) => document.getElementById(id);
+
+    // Clamps a number n between a minimum (a) and maximum (b)
+    function clamp(n, a, b){ return Math.max(a, Math.min(b, n)); }
+
+    // Pads a number to at least 2 digits (e.g. 3 -> "03")
+    function pad2(n){ return String(n).padStart(2,'0'); }
+
+    // ============================================================
+    // SEEDED RNG (Mulberry32)
+    // Produces a deterministic pseudo-random number generator so
+    // the daily challenge yields the same target for all players.
+    // ============================================================
+    function mulberry32(seed){
+      return function(){
+        let t = seed += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // Generates a stable daily seed from today's date (YYYYMMDD as an integer)
+    function seedFromDate(){
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = pad2(d.getMonth()+1);
+      const day = pad2(d.getDate());
+      return Number(`${y}${m}${day}`);
+    }
+
+    // ============================================================
+    // TOAST NOTIFICATIONS
+    // Creates temporary popup messages that auto-dismiss.
+    // ============================================================
+    function toast(type, title, msg){
+      const wrap = $('toasts');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.innerHTML = `
+        <div style="margin-top:2px">
+          <div class="dot ${type === 'good' ? 'good':'bad'}" style="box-shadow:none"></div>
+        </div>
+        <div>
+          <p class="t">${title}</p>
+          <div class="m">${msg}</div>
+        </div>
+      `;
+      wrap.appendChild(el);
+      // Begin fade-out after 2.6 seconds
+      setTimeout(()=>{ el.style.opacity = '0'; el.style.transform='translateY(10px) scale(.98)'; }, 2600);
+      // Remove from DOM after fade-out completes
+      setTimeout(()=>{ el.remove(); }, 3050);
+    }
+
+    // ============================================================
+    // SOUND EFFECTS (Web Audio API, no external files needed)
+    // Generates short oscillator beeps for game feedback.
+    // ============================================================
+    let soundOn = true;
+    let audioCtx = null;
+
+    // Plays a single tone with configurable frequency, duration, waveform, and volume
+    function beep(freq=440, duration=0.08, type='sine', gain=0.06){
+      if(!soundOn) return;
+      // Lazily create the AudioContext on first use (browser autoplay policy)
+      if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = type;
+      o.frequency.value = freq;
+      g.gain.value = gain;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start();
+      o.stop(audioCtx.currentTime + duration);
+    }
+
+    // Two-tone ascending beep for a correct hint direction
+    function sfxGood(){ beep(740, 0.08, 'triangle', 0.07); setTimeout(()=>beep(980,0.08,'triangle',0.06),80); }
+
+    // Two-tone low buzz for an incorrect guess
+    function sfxBad(){ beep(180, 0.08, 'sawtooth', 0.05); setTimeout(()=>beep(140,0.08,'sawtooth',0.05),70); }
+
+    // Three-tone celebratory fanfare for winning
+    function sfxWin(){ beep(660, 0.10, 'triangle', 0.08); setTimeout(()=>beep(880,0.10,'triangle',0.08),90); setTimeout(()=>beep(1320,0.12,'triangle',0.07),180); }
+
+    // ============================================================
+    // CONFETTI ANIMATION
+    // Canvas-based particle system that fires on a correct guess.
+    // ============================================================
+    const confetti = {
+      canvas: $('confetti'),
+      ctx: null,
+      parts: [],      // Array of active confetti particles
+      running: false   // Whether the animation loop is active
+    };
+
+    // Spawns a burst of 160 confetti particles from the center-top area
+    function confettiBurst(){
+      const c = confetti.canvas;
+      confetti.ctx = confetti.ctx || c.getContext('2d');
+      resizeConfetti();
+
+      const count = 160;
+      const w = c.width, h = c.height;
+      const cx = w * 0.5, cy = h * 0.35; // Origin point for the burst
+
+      for(let i=0;i<count;i++){
+        confetti.parts.push({
+          x: cx,                            // Starting X position
+          y: cy,                            // Starting Y position
+          vx: (Math.random()-0.5)*10,       // Horizontal velocity (random direction)
+          vy: (Math.random()-1.2)*10,       // Vertical velocity (mostly upward)
+          g: 0.22 + Math.random()*0.18,     // Gravity acceleration
+          r: 3 + Math.random()*5,           // Particle size (radius)
+          a: 1,                             // Alpha (opacity), decreases over time
+          spin: (Math.random()-0.5)*0.2     // Rotation speed
+        });
+      }
+      // Start the animation loop if not already running
+      if(!confetti.running){
+        confetti.running = true;
+        requestAnimationFrame(confettiTick);
+      }
+    }
+
+    // Resizes the confetti canvas to match the window (accounting for devicePixelRatio)
+    function resizeConfetti(){
+      confetti.canvas.width = window.innerWidth * devicePixelRatio;
+      confetti.canvas.height = window.innerHeight * devicePixelRatio;
+      confetti.ctx && confetti.ctx.setTransform(1,0,0,1,0,0);
+    }
+    window.addEventListener('resize', resizeConfetti);
+
+    // Animation loop: updates and draws all confetti particles each frame
+    function confettiTick(){
+      const c = confetti.canvas, ctx = confetti.ctx;
+      ctx.clearRect(0,0,c.width,c.height);
+
+      confetti.parts.forEach(p=>{
+        // Apply physics: gravity, velocity, fade
+        p.vy += p.g * devicePixelRatio;
+        p.x += p.vx * devicePixelRatio;
+        p.y += p.vy * devicePixelRatio;
+        p.a -= 0.008; // Gradually fade out
+
+        ctx.save();
+        ctx.globalAlpha = clamp(p.a, 0, 1);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.spin);
+        // Generate rainbow colors via HSL based on particle position
+        ctx.fillStyle = `hsl(${(p.x + p.y) % 360} 90% 60%)`;
+        ctx.fillRect(-p.r, -p.r, p.r*2, p.r*2);
+        ctx.restore();
+      });
+
+      // Remove particles that have faded out or gone off-screen
+      confetti.parts = confetti.parts.filter(p => p.a > 0 && p.y < c.height + 60);
+
+      // Continue the loop while particles remain; otherwise stop
+      if(confetti.parts.length){
+        requestAnimationFrame(confettiTick);
+      }else{
+        confetti.running = false;
+      }
+    }
+
+    // ============================================================
+    // GAME DATA
+    // Color word lists (by difficulty) and hex color generation.
+    // ============================================================
+
+    // Named CSS colors available for each difficulty level (sorted alphabetically)
+    const WORD_LISTS = {
+      easy: ['blue','gold','gray','green','red','yellow'],
+      normal: ['blue','cyan','gold','gray','green','magenta','orange','red','white','yellow'],
+      hard: [
+        'aqua','azure','beige','black','blue','brown','coral','crimson','cyan',
+        'gold','gray','green','indigo','ivory','khaki','lime','magenta','maroon',
+        'navy','olive','orange','pink','purple','red','silver','teal','white','yellow'
+      ]
+    };
+
+    // Generates a random hex color string using HSL ranges that vary by difficulty.
+    // Easier difficulties produce more saturated, mid-lightness colors (easier to identify).
+    // Harder difficulties have wider saturation/lightness ranges (subtler colors).
+    // BUG FIX: Changed consecutive if statements to if/else-if/else so that only the
+    // matching difficulty branch runs. Previously all three if blocks would execute
+    // sequentially, and the values from 'easy' or 'normal' would be overwritten by 'hard'.
+    function randomHex(rng, diff){
+      let s, l;
+      if(diff==='easy'){ s = 75 + rng()*20; l = 55 + rng()*15; }
+      else if(diff==='normal'){ s = 60 + rng()*35; l = 45 + rng()*25; }
+      else { s = 40 + rng()*55; l = 35 + rng()*35; }
+      const h = rng()*360; // Random hue across the full spectrum
+      return hslToHex(h, s, l);
+    }
+
+    // Converts HSL values (h: 0-360, s: 0-100, l: 0-100) to a hex color string (#rrggbb).
+    // Uses the standard HSL-to-RGB conversion algorithm.
+    function hslToHex(h, s, l){
+      s/=100; l/=100;
+      const c = (1 - Math.abs(2*l - 1)) * s;           // Chroma
+      const x = c * (1 - Math.abs(((h/60) % 2) - 1));  // Secondary component
+      const m = l - c/2;                                 // Lightness offset
+      let r=0,g=0,b=0;
+      // Map hue sector to RGB components
+      if(0<=h && h<60){r=c; g=x; b=0;}
+      else if(60<=h && h<120){r=x; g=c; b=0;}
+      else if(120<=h && h<180){r=0; g=c; b=x;}
+      else if(180<=h && h<240){r=0; g=x; b=c;}
+      else if(240<=h && h<300){r=x; g=0; b=c;}
+      else {r=c; g=0; b=x;}
+      // Scale to 0-255 and convert to two-digit hex
+      const R = Math.round((r+m)*255);
+      const G = Math.round((g+m)*255);
+      const B = Math.round((b+m)*255);
+      return "#" + [R,G,B].map(v => v.toString(16).padStart(2,'0')).join('');
+    }
+
+    // ============================================================
+    // GAME STATE
+    // Central state object tracking the current game session.
+    // ============================================================
+    const state = {
+      playing:false,       // Whether a game is in progress
+      daily:false,         // Whether this is a daily challenge
+      mode:'word',         // Current mode: 'word' or 'hex'
+      diff:'normal',       // Current difficulty: 'easy', 'normal', or 'hard'
+      target:'',           // The answer to guess (color name or hex string)
+      tries:0,             // Number of guesses made
+      guesses:[],          // Array of past guesses (most recent first)
+      startTime:0,         // Timestamp when the game started (for scoring)
+      timerId:null,        // Interval ID for the live timer display
+      rng: Math.random     // Random number generator (swapped to seeded RNG for daily)
+    };
+
+    // ============================================================
+    // LOCAL STORAGE (STATS PERSISTENCE)
+    // Best scores and win streaks are saved per mode+difficulty.
+    // ============================================================
+
+    // Generates a namespaced storage key prefix
+    const key = (k) => `cga_${k}`;
+
+    // Builds a full storage key for a specific mode/difficulty/stat combination
+    function statKey(mode, diff, name){ return key(`${mode}_${diff}_${name}`); }
+
+    // Loads a numeric value from localStorage, returning a fallback if missing
+    function loadNum(k, fallback=0){
+      const v = localStorage.getItem(k);
+      return v === null ? fallback : Number(v);
+    }
+
+    // Saves a numeric value to localStorage as a string
+    function saveNum(k, v){ localStorage.setItem(k, String(v)); }
+
+    // Loads the best (lowest) score, or null if no score has been saved yet
+    function loadBest(mode, diff){
+      const v = localStorage.getItem(statKey(mode,diff,'best'));
+      return v ? Number(v) : null;
+    }
+
+    // Saves a new best score
+    function saveBest(mode, diff, v){
+      localStorage.setItem(statKey(mode,diff,'best'), String(v));
+    }
+
+    // Loads the current win streak count
+    function loadStreak(mode, diff){
+      return loadNum(statKey(mode,diff,'streak'), 0);
+    }
+
+    // Saves the updated win streak count
+    function saveStreak(mode, diff, v){
+      saveNum(statKey(mode,diff,'streak'), v);
+    }
+
+    // Increments the total games played counter
+    function bumpPlays(mode, diff){
+      const k = statKey(mode,diff,'plays');
+      saveNum(k, loadNum(k,0)+1);
+    }
+
+    // ============================================================
+    // UI ELEMENT REFERENCES
+    // Cached DOM lookups for all interactive/display elements.
+    // ============================================================
+    const ui = {
+      leftCard: $('leftCard'),
+      rightCard: $('rightCard'),
+      startBtn: $('startBtn'),
+      dailyBtn: $('dailyBtn'),
+      modeSel: $('modeSel'),
+      diffSel: $('diffSel'),
+      soundBtn: $('soundBtn'),
+      resetBtn: $('resetBtn'),
+      guessInput: $('guessInput'),
+      guessBtn: $('guessBtn'),
+      feedbackText: $('feedbackText'),
+      dot: $('dot'),
+      chips: $('chips'),
+      available: $('available'),
+      swatch: $('swatch'),
+      swatchLabel: $('swatchLabel'),
+      modePill: $('modePill'),
+      diffPill: $('diffPill'),
+      triesPill: $('triesPill'),
+      timePill: $('timePill'),
+      bestPill: $('bestPill'),
+      streakPill: $('streakPill')
+    };
+
+    // Sets the feedback dot CSS class to show good/bad/neutral state
+    function setDot(type){
+      ui.dot.className = 'dot' + (type ? ` ${type}` : '');
+    }
+
+    // Updates the feedback area with a dot type and HTML message
+    function feedback(type, html){
+      setDot(type);
+      ui.feedbackText.innerHTML = html;
+    }
+
+    // Renders the guess history as pill-shaped chips (max 18 shown)
+    function renderChips(){
+      ui.chips.innerHTML = state.guesses
+        .slice(0, 18)
+        .map(g => `<span class="chip">${escapeHtml(g)}</span>`)
+        .join('');
+    }
+
+    // Escapes special HTML characters to prevent XSS in user input display
+    function escapeHtml(s){
+      return s.replace(/[&<>"']/g, (c)=>({
+        '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+      }[c]));
+    }
+
+    // Returns the number of seconds elapsed since the game started
+    function seconds(){
+      if(!state.playing) return 0;
+      return Math.floor((Date.now() - state.startTime)/1000);
+    }
+
+    // Calculates the player's score: tries + elapsed seconds (lower is better)
+    function score(){
+      return state.tries + seconds();
+    }
+
+    // Refreshes all header pill badges with current game state and stats
+    function updatePills(){
+      ui.modePill.textContent = `Mode: ${state.mode === 'word' ? 'Word' : 'Hex'}`;
+      ui.diffPill.textContent = `Difficulty: ${cap(state.diff)}`;
+      ui.triesPill.textContent = `Tries: ${state.tries}`;
+      ui.timePill.textContent = `Time: ${seconds()}s`;
+
+      const best = loadBest(state.mode, state.diff);
+      ui.bestPill.textContent = `Best: ${best ?? '\u2014'}`;
+
+      const streak = loadStreak(state.mode, state.diff);
+      ui.streakPill.textContent = `Streak: ${streak}`;
+    }
+
+    // Capitalizes the first letter of a string (e.g. "easy" -> "Easy")
+    function cap(s){ return s.charAt(0).toUpperCase() + s.slice(1); }
+
+    // Enables or disables the guess input and button; clears and focuses on enable
+    function enableInputs(on){
+      ui.guessInput.disabled = !on;
+      ui.guessBtn.disabled = !on;
+      if(on){
+        ui.guessInput.value = '';
+        ui.guessInput.focus();
+      }
+    }
+
+    // Configures the right-panel swatch based on the current mode and target.
+    // In word mode: shows a neutral gradient and lists available colors.
+    // In hex mode: shows the target color (without revealing the hex value).
+    function setSwatchPreview(){
+      ui.swatch.classList.remove('reveal');
+      if(state.mode === 'word'){
+        ui.swatch.style.background = `linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,.02))`;
+        ui.swatchLabel.textContent = state.daily ? 'DAILY: WORD MODE' : 'WORD MODE';
+        ui.available.textContent = `Available: ${WORD_LISTS[state.diff].slice().sort().join(', ')}`;
+        ui.guessInput.placeholder = 'Type a color name (e.g., blue)...';
+      }else{
+        // Show the actual color as background, but do not reveal the hex string
+        ui.swatch.style.background = state.target || `linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,.02))`;
+        ui.swatchLabel.textContent = state.daily ? 'DAILY: HEX MODE' : 'HEX MODE';
+        ui.available.textContent = `Tip: Format like #a1b2c3 (hex).`;
+        ui.guessInput.placeholder = 'Guess the hex code (#RRGGBB)...';
+      }
+      // Trigger the pop animation by adding the class on the next frame
+      requestAnimationFrame(()=> ui.swatch.classList.add('reveal'));
+    }
+
+    // Attach mousemove listeners to each card for the radial glow effect.
+    // Updates --mx and --my CSS custom properties based on cursor position.
+    document.querySelectorAll('.card').forEach(card=>{
+      card.addEventListener('mousemove', (e)=>{
+        const r = card.getBoundingClientRect();
+        const mx = ((e.clientX - r.left) / r.width) * 100;
+        const my = ((e.clientY - r.top) / r.height) * 100;
+        card.style.setProperty('--mx', mx + '%');
+        card.style.setProperty('--my', my + '%');
+      });
+    });
+
+    // ============================================================
+    // GAME LOGIC
+    // Core functions to start, run, and end a game session.
+    // ============================================================
+
+    // Starts a new game round. If daily=true, uses a seeded RNG so
+    // all players get the same target color for today's date.
+    function startGame({daily=false}={}){
+      state.daily = daily;
+
+      // Use a deterministic seed for daily challenges so everyone gets the same target.
+      // The seed incorporates mode and difficulty to vary the target across settings.
+      if(daily){
+        const seed = seedFromDate() + (state.mode === 'hex' ? 999 : 111) + (state.diff === 'easy' ? 1 : state.diff==='normal' ? 2 : 3);
+        state.rng = mulberry32(seed);
+      }else{
+        state.rng = Math.random; // Standard random for non-daily games
+      }
+
+      // Reset game state for the new round
+      state.playing = true;
+      state.tries = 0;
+      state.guesses = [];
+      state.startTime = Date.now();
+
+      // Track total games played in localStorage
+      bumpPlays(state.mode, state.diff);
+
+      // Pick the target color based on mode
+      if(state.mode === 'word'){
+        // Word mode: pick a random color name from the sorted list
+        const list = WORD_LISTS[state.diff].slice().sort();
+        const idx = Math.floor(state.rng() * list.length);
+        state.target = list[idx];
+      }else{
+        // Hex mode: generate a random hex color
+        state.target = randomHex(state.rng, state.diff);
+      }
+
+      // Update the UI for the new game
+      enableInputs(true);
+      renderChips();
+      updatePills();
+      setSwatchPreview();
+
+      feedback('', `Game started. ${daily ? '<b>Daily challenge</b> target locked.' : 'Good luck.'}`);
+
+      // Start a repeating timer to update the elapsed time display
+      clearInterval(state.timerId);
+      state.timerId = setInterval(updatePills, 250);
+    }
+
+    // Ends the current game. If win=true, updates best score and streak.
+    function endGame(win=true){
+      state.playing = false;
+      clearInterval(state.timerId);
+      state.timerId = null;
+      enableInputs(false);
+      updatePills();
+
+      if(win){
+        // Check if this score beats the personal best (lower = better)
+        const sc = score();
+        const best = loadBest(state.mode, state.diff);
+        if(best === null || sc < best) saveBest(state.mode, state.diff, sc);
+
+        // Increment the win streak
+        const streak = loadStreak(state.mode, state.diff) + 1;
+        saveStreak(state.mode, state.diff, streak);
+
+        updatePills();
+      }
+    }
+
+    // Triggers a CSS shake animation on the left card to indicate an invalid guess.
+    // Removes and re-adds the class with a forced reflow in between.
+    function invalidShake(){
+      ui.leftCard.classList.remove('shake');
+      void ui.leftCard.offsetWidth; // Force reflow to restart the animation
+      ui.leftCard.classList.add('shake');
+    }
+
+    // Normalizes a hex color input: trims whitespace, lowercases, adds # prefix
+    // if missing, and expands 3-digit shorthand (#abc -> #aabbcc).
+    function normalizeHex(s){
+      s = s.trim().toLowerCase();
+      if(!s.startsWith('#')) s = '#' + s;
+      if(/^#[0-9a-f]{3}$/.test(s)){
+        // Expand shorthand: #abc -> #aabbcc
+        s = '#' + s.slice(1).split('').map(ch=>ch+ch).join('');
+      }
+      return s;
+    }
+
+    // Processes a guess attempt: validates input, compares against target,
+    // provides feedback (hints, win celebration, or error messages).
+    function handleGuess(){
+      if(!state.playing) return;
+
+      let g = ui.guessInput.value.trim();
+      if(!g) return; // Ignore empty submissions
+
+      state.tries++;
+      // Normalize the guess based on mode
+      if(state.mode === 'hex') g = normalizeHex(g);
+      else g = g.toLowerCase();
+
+      // Record the guess and update the display
+      state.guesses.unshift(g);
+      renderChips();
+      updatePills();
+
+      // ---- WORD MODE LOGIC ----
+      if(state.mode === 'word'){
+        const list = WORD_LISTS[state.diff].slice().sort();
+
+        // Check if the guessed color is in the available list
+        if(!list.includes(g)){
+          sfxBad();
+          invalidShake();
+          feedback('bad', `<b>${escapeHtml(g)}</b> is not in the list. Try again.`);
+          toast('bad', 'Invalid color', 'Pick one from the available list.');
+          return;
+        }
+
+        // Check for a correct guess
+        if(g === state.target){
+          sfxWin();
+          confettiBurst();
+          ui.swatch.style.background = state.target;
+          ui.swatchLabel.textContent = `WIN: ${state.target.toUpperCase()}`;
+          feedback('good', `Correct! You got <b>${state.target}</b>. Score: <b>${score()}</b> (lower is better).`);
+          toast('good','You win','Background updated to your color. Nice.');
+          endGame(true);
+          return;
+        }
+
+        // Wrong guess: provide alphabetical direction hint
+        sfxBad();
+        invalidShake();
+        if(g > state.target){
+          feedback('bad', `<b>${escapeHtml(g)}</b> is alphabetically <b>higher</b> than the target.`);
+        }else{
+          feedback('bad', `<b>${escapeHtml(g)}</b> is alphabetically <b>lower</b> than the target.`);
+        }
+        toast('bad','Not yet','Use the hint and keep cooking.');
+        ui.guessInput.select(); // Select text for easy re-typing
+
+      // ---- HEX MODE LOGIC ----
+      }else{
+        // Validate hex format: must be exactly #rrggbb (6 hex digits)
+        if(!/^#[0-9a-f]{6}$/.test(g)){
+          sfxBad();
+          invalidShake();
+          feedback('bad', `That hex is invalid. Use <b>#RRGGBB</b> (or shorthand like <b>#abc</b>).`);
+          toast('bad','Bad format','Example: #ff8800');
+          return;
+        }
+
+        // Check for an exact hex match
+        if(g === state.target){
+          sfxWin();
+          confettiBurst();
+          ui.swatch.style.background = state.target;
+          ui.swatchLabel.textContent = `WIN: ${state.target.toUpperCase()}`;
+          feedback('good', `Correct hex! Score: <b>${score()}</b>.`);
+          toast('good','Perfect match','You nailed the exact hex.');
+          endGame(true);
+          return;
+        }
+
+        // Wrong hex: show Euclidean RGB distance as a closeness hint
+        const d = rgbDistance(g, state.target);
+        sfxBad();
+        invalidShake();
+        feedback('bad', `Not quite. Color distance: <b>${d}</b> (lower = closer).`);
+        toast('bad','Close... maybe','Try adjusting brightness/saturation vibe.');
+        ui.guessInput.select();
+      }
+    }
+
+    // Parses a hex color string (#rrggbb) into an {r, g, b} object with 0-255 values
+    function hexToRgb(hex){
+      const h = hex.replace('#','');
+      const r = parseInt(h.slice(0,2),16);
+      const g = parseInt(h.slice(2,4),16);
+      const b = parseInt(h.slice(4,6),16);
+      return {r,g,b};
+    }
+
+    // Computes the Euclidean distance between two hex colors in RGB space.
+    // Used as a "closeness" hint in hex mode (lower = closer to the target).
+    function rgbDistance(a,b){
+      const A = hexToRgb(a), B = hexToRgb(b);
+      const dr = A.r-B.r, dg = A.g-B.g, db = A.b-B.b;
+      return Math.round(Math.sqrt(dr*dr + dg*dg + db*db));
+    }
+
+    // ============================================================
+    // EVENT LISTENERS
+    // Wire up all UI interactions.
+    // ============================================================
+
+    // Start buttons: regular game or daily challenge
+    ui.startBtn.addEventListener('click', ()=> startGame({daily:false}));
+    ui.dailyBtn.addEventListener('click', ()=> startGame({daily:true}));
+
+    // Guess submission: via button click or Enter key
+    ui.guessBtn.addEventListener('click', handleGuess);
+    ui.guessInput.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter') handleGuess();
+    });
+
+    // Mode selector: updates state and restarts the game if mid-game
+    ui.modeSel.addEventListener('change', ()=>{
+      state.mode = ui.modeSel.value;
+      ui.modePill.textContent = `Mode: ${state.mode === 'word' ? 'Word' : 'Hex'}`;
+      updatePills();
+      // Restart cleanly if a game is in progress (better UX than mutating target mid-game)
+      if(state.playing) startGame({daily:state.daily});
+      else setSwatchPreview();
+    });
+
+    // Difficulty selector: same logic as mode change
+    ui.diffSel.addEventListener('change', ()=>{
+      state.diff = ui.diffSel.value;
+      updatePills();
+      if(state.playing) startGame({daily:state.daily});
+      else setSwatchPreview();
+    });
+
+    // Sound toggle button
+    ui.soundBtn.addEventListener('click', ()=>{
+      soundOn = !soundOn;
+      ui.soundBtn.textContent = `Sound: ${soundOn ? 'On' : 'Off'}`;
+      if(soundOn) toast('good','Sound on','Tiny beeps. Big dopamine.');
+      else toast('bad','Sound off','Silent mode activated.');
+    });
+
+    // Reset stats button: clears best score and streak for current mode+difficulty
+    ui.resetBtn.addEventListener('click', ()=>{
+      localStorage.removeItem(statKey(state.mode,state.diff,'best'));
+      saveStreak(state.mode,state.diff,0);
+      updatePills();
+      toast('good','Stats reset', 'Best score and streak cleared for this mode + difficulty.');
+      feedback('', 'Stats reset. Start again when you are ready.');
+    });
+
+    // ============================================================
+    // INITIALIZATION
+    // Set up the initial UI state when the page loads.
+    // ============================================================
+    updatePills();
+    setSwatchPreview();
+    feedback('', `Choose a mode + difficulty, then hit <b>Start</b>. Daily Challenge is seeded to today.`);
+
+    // Optional: reset streak on page unload for hardcore mode (disabled by default)
+    // window.addEventListener('beforeunload', ()=> saveStreak(state.mode,state.diff,0));
+  </script>
+</body>
+</html>
